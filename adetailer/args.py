@@ -77,7 +77,10 @@ class ADetailerArgs(BaseModel, extra=Extra.forbid):
     ad_dilate_erode: int = 4
     ad_x_offset: int = 0
     ad_y_offset: int = 0
-    ad_mask_merge_invert: Literal["None", "Merge", "Merge and Invert"] = "None"
+    ad_mask_merge_invert: Literal[
+        "None", "Merge", "Merge and Invert", "Smart Merge"
+    ] = "None"
+    ad_mask_merge_percent: confloat(ge=0.0, le=100.0) = 1.0
     ad_mask_blur: NonNegativeInt = 4
     ad_denoising_strength: confloat(ge=0.0, le=1.0) = 0.4
     ad_inpaint_only_masked: bool = True
@@ -159,6 +162,10 @@ class ADetailerArgs(BaseModel, extra=Extra.forbid):
         ppop("ADetailer x offset", cond=0)
         ppop("ADetailer y offset", cond=0)
         ppop("ADetailer mask merge invert", cond="None")
+        if p.get("ADetailer mask merge invert") != "Smart Merge":
+            p.pop("ADetailer smart merge distance percent", None)
+        else:
+            ppop("ADetailer smart merge distance percent", cond=1.0)
         ppop("ADetailer inpaint only masked", ["ADetailer inpaint padding"])
         ppop(
             "ADetailer use inpaint width height",
@@ -259,6 +266,7 @@ _all_args = [
     ("ad_y_offset", "ADetailer y offset"),
     ("ad_dilate_erode", "ADetailer dilate erode"),
     ("ad_mask_merge_invert", "ADetailer mask merge invert"),
+    ("ad_mask_merge_percent", "ADetailer smart merge distance percent"),
     ("ad_mask_blur", "ADetailer mask blur"),
     ("ad_denoising_strength", "ADetailer denoising strength"),
     ("ad_inpaint_only_masked", "ADetailer inpaint only masked"),
@@ -300,7 +308,7 @@ BBOX_SORTBY = [
     "Area (large to small)",
 ]
 
-MASK_MERGE_INVERT = ["None", "Merge", "Merge and Invert"]
+MASK_MERGE_INVERT = ["None", "Merge", "Merge and Invert", "Smart Merge"]
 
 _script_default = (
     "dynamic_prompting",

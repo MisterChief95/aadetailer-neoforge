@@ -98,6 +98,12 @@ model_mapping = get_models(
     huggingface=not no_huggingface,
 )
 
+
+def update_model_mapping(new_mapping: dict) -> None:
+    model_mapping.clear()
+    model_mapping.update(new_mapping)
+
+
 txt2img_submit_button = img2img_submit_button = None
 txt2img_submit_button = cast(gr.Button, txt2img_submit_button)
 img2img_submit_button = cast(gr.Button, img2img_submit_button)
@@ -145,6 +151,8 @@ class AfterDetailerScript(scripts.Script):
             i2i_button=img2img_submit_button,
             checkpoints_list=checkpoint_list,
             vae_list=vae_list,
+            adetailer_dir=str(adetailer_dir),
+            update_model_mapping=update_model_mapping,
         )
 
         components, infotext_fields = adui(num_models, is_img2img, webui_info)
@@ -786,6 +794,7 @@ class AfterDetailerScript(scripts.Script):
             x_offset=args.ad_x_offset,
             y_offset=args.ad_y_offset,
             merge_invert=args.ad_mask_merge_invert,
+            merge_percent=args.ad_mask_merge_percent,
         )
 
         if is_img2img_inpaint(p) and not is_inpaint_only_masked(p):

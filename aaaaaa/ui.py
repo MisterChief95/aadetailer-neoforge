@@ -11,7 +11,10 @@ import gradio as gr
 from aaaaaa.conditional import InputAccordion
 from adetailer import ADETAILER, __version__
 from adetailer.args import ALL_ARGS, MASK_MERGE_INVERT
+from adetailer.common import get_models
 from controlnet_ext import controlnet_exists, controlnet_type, get_cn_models
+from modules import shared
+from modules.ui_common import create_refresh_button
 
 if controlnet_type == "forge":
     from lib_controlnet import global_state
@@ -61,6 +64,8 @@ class WebuiInfo:
     i2i_button: gr.Button
     checkpoints_list: list[str]
     vae_list: list[str]
+    adetailer_dir: str
+    update_model_mapping: Any
 
 
 def gr_interactive(value: bool = True):
@@ -120,6 +125,25 @@ def state_init(w: Widgets) -> dict[str, Any]:
     return {attr: getattr(w, attr).value for attr in ALL_ARGS.attrs}
 
 
+def get_model_choices(webui_info: WebuiInfo, n: int) -> list[str]:
+    return (
+        [*webui_info.ad_model_list, "None"]
+        if n == 0
+        else ["None", *webui_info.ad_model_list]
+    )
+
+
+def refresh_model_list(webui_info: WebuiInfo) -> None:
+    extra_models_dirs = shared.opts.data.get("ad_extra_models_dir", "")
+    new_model_mapping = get_models(
+        webui_info.adetailer_dir,
+        *extra_models_dirs.split("|"),
+        huggingface=False,
+    )
+    webui_info.update_model_mapping(new_model_mapping)
+    webui_info.ad_model_list[:] = list(new_model_mapping.keys())
+
+
 def adui(
     num_models: int,
     is_img2img: bool,
@@ -174,11 +198,7 @@ def one_ui_group(n: int, is_img2img: bool, webui_info: WebuiInfo):
     w = Widgets()
     eid = partial(elem_id, n=n, is_img2img=is_img2img)
 
-    model_choices = (
-        [*webui_info.ad_model_list, "None"]
-        if n == 0
-        else ["None", *webui_info.ad_model_list]
-    )
+    model_choices = get_model_choices(webui_info, n)
 
     with gr.Group():
         with gr.Row(variant="compact"):
@@ -205,6 +225,15 @@ def one_ui_group(n: int, is_img2img: bool, webui_info: WebuiInfo):
                 type="value",
                 elem_id=eid("ad_model"),
                 info="Select a model to use for detection.",
+            )
+            create_refresh_button(
+                refresh_component=w.ad_model,
+                refresh_method=partial(refresh_model_list, webui_info=webui_info),
+                refreshed_args=lambda: {
+                    "choices": get_model_choices(webui_info, n),
+                    "value": get_model_choices(webui_info, n)[0],
+                },
+                elem_id=f"{eid('ad_model')}_refresh",
             )
 
         with gr.Row():
@@ -516,7 +545,25 @@ def mask_preprocessing(w: Widgets, n: int, is_img2img: bool):
                 choices=MASK_MERGE_INVERT,
                 value="None",
                 elem_id=eid("ad_mask_merge_invert"),
-                info="None: do nothing, Merge: merge masks, Merge and Invert: merge all masks and invert",
+                info="None: do nothing, Merge: merge masks, Merge and Invert: merge all masks and invert, Smart Merge: merge nearby masks",
+            )
+            w.ad_mask_merge_percent = gr.Slider(
+                label="Smart merge distance (% of image)" + suffix(n),
+                minimum=0.0,
+                maximum=20.0,
+                step=0.1,
+                value=1.0,
+                visible=False,
+                elem_id=eid("ad_mask_merge_percent"),
+            )
+            w.ad_mask_merge_invert.change(
+                lambda mode: gr.update(
+                    visible=mode == "Smart Merge",
+                    interactive=mode == "Smart Merge",
+                ),
+                inputs=w.ad_mask_merge_invert,
+                outputs=w.ad_mask_merge_percent,
+                queue=False,
             )
 
 

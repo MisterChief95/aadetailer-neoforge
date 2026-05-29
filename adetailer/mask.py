@@ -24,6 +24,7 @@ class MergeInvert(IntEnum):
     NONE = 0
     MERGE = 1
     MERGE_INVERT = 2
+    SMART_MERGE = 3
 
 
 T = TypeVar("T", int, float)
@@ -109,6 +110,7 @@ def mask_preprocess(
     x_offset: int = 0,
     y_offset: int = 0,
     merge_invert: int | MergeInvert | str = MergeInvert.NONE,
+    merge_percent: float = 1.0,
 ) -> list[Image.Image]:
     """
     The mask_preprocess function takes a list of masks and preprocesses them.
@@ -140,7 +142,7 @@ def mask_preprocess(
         masks = [dilate_erode(m, kernel) for m in masks]
         masks = [m for m in masks if not is_all_black(m)]
 
-    return mask_merge_invert(masks, mode=merge_invert)
+    return mask_merge_invert(masks, mode=merge_invert, merge_percent=merge_percent)
 
 
 # Bbox sorting
@@ -273,8 +275,61 @@ def mask_invert(masks: list[Image.Image]) -> list[Image.Image]:
     return [ImageChops.invert(m) for m in masks]
 
 
+def _bbox_gap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> int:
+    """
+    Minimum axis-aligned gap in pixels between two bounding boxes.
+    Returns 0 if they overlap or touch.
+    """
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    dx = max(0, max(ax1, bx1) - min(ax2, bx2))
+    dy = max(0, max(ay1, by1) - min(ay2, by2))
+    return max(dx, dy)
+
+
+def _smart_merge_spacing(mask_size: tuple[int, int], percent: float) -> int:
+    width, height = mask_size
+    return round(max(width, height) * percent / 100)
+
+
+def mask_smart_merge(masks: list[Image.Image], percent: float) -> list[Image.Image]:
+    if len(masks) <= 1:
+        return masks
+
+    spacing = _smart_merge_spacing(masks[0].size, percent)
+    bboxes = [mask.getbbox() for mask in masks]
+
+    parent = list(range(len(masks)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        parent[find(i)] = find(j)
+
+    for i in range(len(masks)):
+        if bboxes[i] is None:
+            continue
+        for j in range(i + 1, len(masks)):
+            if bboxes[j] is None:
+                continue
+            if _bbox_gap(bboxes[i], bboxes[j]) <= spacing:
+                union(i, j)
+
+    groups: dict[int, list[Image.Image]] = {}
+    for i, mask in enumerate(masks):
+        groups.setdefault(find(i), []).append(mask)
+
+    return [mask_merge(group)[0] for group in groups.values()]
+
+
 def mask_merge_invert(
-    masks: list[Image.Image], mode: int | MergeInvert | str
+    masks: list[Image.Image],
+    mode: int | MergeInvert | str,
+    merge_percent: float = 1.0,
 ) -> list[Image.Image]:
     if isinstance(mode, str):
         mode = MASK_MERGE_INVERT.index(mode)
@@ -288,5 +343,8 @@ def mask_merge_invert(
     if mode == MergeInvert.MERGE_INVERT:
         merged = mask_merge(masks)
         return mask_invert(merged)
+
+    if mode == MergeInvert.SMART_MERGE:
+        return mask_smart_merge(masks, percent=merge_percent)
 
     raise RuntimeError
